@@ -62,6 +62,13 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
             if self.locationManager!.authorizationStatus == .notDetermined {
                 self.pendingWifiCalls.append(call)
                 self.locationManager!.requestWhenInUseAuthorization()
+                // Om inget svar kommer: fortsätt ändå efter 15 s
+                DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                    if let i = self.pendingWifiCalls.firstIndex(where: { $0 === call }) {
+                        self.pendingWifiCalls.remove(at: i)
+                        self.fetchWifi(call)
+                    }
+                }
             } else {
                 self.fetchWifi(call)
             }
@@ -78,7 +85,14 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
     private func fetchWifi(_ call: CAPPluginCall) {
         let status = locationManager?.authorizationStatus ?? .notDetermined
         let authorized = status == .authorizedWhenInUse || status == .authorizedAlways
-        var result: JSObject = ["locationAuthorized": authorized]
+        let statusText: String
+        switch status {
+        case .notDetermined: statusText = "inte besvarad"
+        case .denied: statusText = "nekad"
+        case .restricted: statusText = "begränsad"
+        default: statusText = "ja"
+        }
+        var result: JSObject = ["locationAuthorized": authorized, "locationStatus": statusText]
 
         if let iface = NetInfo.wifiInterface() {
             result["ip"] = NetInfo.ipString(iface.ip)
@@ -88,12 +102,29 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
             result["hostCount"] = NetInfo.hosts(ip: iface.ip, mask: iface.mask).count
         }
 
-        NEHotspotNetwork.fetchCurrent { network in
-            if let n = network {
-                result["ssid"] = n.ssid
-                result["bssid"] = NetInfo.normalizeMac(n.bssid)
+        // Svara alltid, även om iOS aldrig anropar fetchCurrent-blocket
+        var done = false
+        let finish: (JSObject) -> Void = { r in
+            DispatchQueue.main.async {
+                if done { return }
+                done = true
+                call.resolve(r)
             }
-            call.resolve(result)
+        }
+        var timedOut = result
+        timedOut["wifiStatus"] = "timeout"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { finish(timedOut) }
+
+        NEHotspotNetwork.fetchCurrent { network in
+            var r = result
+            if let n = network {
+                r["ssid"] = n.ssid
+                r["bssid"] = NetInfo.normalizeMac(n.bssid)
+                r["wifiStatus"] = "ok"
+            } else {
+                r["wifiStatus"] = "inget svar"
+            }
+            finish(r)
         }
     }
 

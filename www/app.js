@@ -38,11 +38,15 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
 /* ---------- Wifi ---------- */
 async function refreshWifi() {
   try {
-    state.wifi = await NetScan.getWifiInfo();
+    state.wifi = await withTimeout(NetScan.getWifiInfo(), 20000, 'Fick inget svar från iOS om wifi-nätverket.');
   } catch (e) {
     state.wifi = { error: e.message || String(e) };
   }
   renderWifi();
+}
+
+function withTimeout(promise, ms, message) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(message)), ms))]);
 }
 
 function renderWifi() {
@@ -53,13 +57,15 @@ function renderWifi() {
   if (w.error) sub = w.error;
   else if (!w.ip) sub = 'Anslut till ett wifi-nätverk för att skanna.';
   else if (w.ssid) sub = `Ansluten till "${w.ssid}"${w.bssid ? ' via ' + w.bssid : ''}.`;
-  else sub = 'Ansluten till wifi. Tillåt plats för att se nätverksnamnet.';
+  else if (w.locationAuthorized) sub = 'Ansluten till wifi. iOS lämnade inte ut nätverksnamnet.';
+  else sub = 'Ansluten till wifi. Tillåt plats för Nätkoll i Inställningar för att se nätverksnamnet.';
   $('#ov-sub').textContent = sub;
 
   const rows = [
     ['Nätverk', w.ssid || '–'], ['Router (BSSID)', w.bssid || '–'], ['Min IP', w.ip || '–'],
     ['Nätmask', w.netmask ? `${w.netmask} (/${w.prefix})` : '–'], ['Trolig router-IP', w.gatewayGuess || '–'],
-    ['Adresser att skanna', w.hostCount ?? '–'], ['Platsbehörighet', w.locationAuthorized ? 'Ja' : 'Nej']
+    ['Adresser att skanna', w.hostCount ?? '–'], ['Platsbehörighet', w.locationStatus || (w.locationAuthorized ? 'ja' : 'nej')],
+    ['Wifi-status', w.wifiStatus || (w.error ? 'fel' : '–')]
   ];
   $('#wifi-dl').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
 }
@@ -77,7 +83,7 @@ async function runScan(opts = {}) {
         $('#btn-scan').textContent = `Skannar … ${p.done}/${p.total}`;
       });
     }
-    return await NetScan.scan(opts);
+    return await withTimeout(NetScan.scan(opts), 120000, 'Skanningen tog för lång tid.');
   } finally {
     state.scanning = false;
     setScanning(false);
