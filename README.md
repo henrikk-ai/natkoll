@@ -9,7 +9,7 @@ Enkel nätverksskanner för iPhone (Capacitor + eget Swift-plugin).
 ## Kom igång
 
 1. Skapa ett nytt GitHub-repo och lägg upp alla filer (även mappen `.github`).
-2. I **App Store Connect → Appar → +**: skapa appen med paket-id `se.henrik.natkoll`
+2. I **App Store Connect → Appar → +**: skapa appen med paket-id `se.kusing.natkoll`
    (registrera id:t först under *Certificates, IDs & Profiles → Identifiers* och bocka i **Access WiFi Information**).
 3. I **App Store Connect → Användare och åtkomst → Integrationer**: skapa en API-nyckel med rollen *App Manager*.
 4. Lägg in dessa *Secrets* i repot (Settings → Secrets and variables → Actions):
