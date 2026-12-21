@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="format-detection" content="telephone=no">
+<title>Nätkoll</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+
+  <!-- ÖVERSIKT -->
+  <section id="view-overview" class="view active">
+    <header class="top">
+      <p class="eyebrow" id="ov-eyebrow">Wifi</p>
+      <h1 id="ov-title">Nätkoll</h1>
+    </header>
+
+    <div id="ov-empty">
+      <div class="hero" aria-hidden="true">
+        <svg viewBox="0 0 320 220" class="hero-svg">
+          <ellipse cx="160" cy="200" rx="130" ry="10" fill="#EEF1F6"/>
+          <rect x="40" y="40" width="70" height="150" rx="4" fill="#F4F5F7"/>
+          <rect x="200" y="30" width="45" height="80" rx="3" fill="#F4F5F7"/>
+          <rect x="252" y="30" width="45" height="80" rx="3" fill="#F4F5F7"/>
+          <g fill="#F1F2F4">
+            <rect x="196" y="120" width="12" height="70"/><rect x="216" y="120" width="12" height="70"/>
+            <rect x="236" y="120" width="12" height="70"/><rect x="256" y="120" width="12" height="70"/>
+            <rect x="276" y="120" width="12" height="70"/><rect x="190" y="140" width="105" height="7"/>
+          </g>
+          <g class="waves" fill="none" stroke="#2F6BF2" stroke-width="10" stroke-linecap="round">
+            <path class="w3" d="M110 78 Q160 40 210 78"/>
+            <path class="w2" d="M126 98 Q160 72 194 98"/>
+            <path class="w1" d="M142 117 Q160 104 178 117"/>
+          </g>
+          <g stroke="#2B2F36" stroke-width="5" stroke-linecap="round">
+            <line x1="102" y1="125" x2="124" y2="172"/><line x1="82" y1="140" x2="112" y2="176"/>
+            <line x1="218" y1="125" x2="196" y2="172"/><line x1="238" y1="140" x2="208" y2="176"/>
+          </g>
+          <path d="M92 174 Q160 162 228 174 L228 194 Q160 200 92 194 Z" fill="#2F6BF2"/>
+          <circle cx="111" cy="184" r="6" fill="none" stroke="#fff" stroke-width="3"/>
+          <g fill="#fff"><circle cx="140" cy="184" r="2.2"/><circle cx="150" cy="184" r="2.2"/><circle cx="160" cy="184" r="2.2"/><circle cx="170" cy="184" r="2.2"/><circle cx="180" cy="184" r="2.2"/><circle cx="190" cy="184" r="2.2"/></g>
+        </svg>
+      </div>
+      <h2 class="lead">Redo att skanna nätverket</h2>
+      <p class="sub" id="ov-sub">Hämtar wifi-information …</p>
+    </div>
+
+    <div id="ov-results" hidden>
+      <div class="summary card">
+        <div><span class="big" id="sum-count">0</span><span class="muted"> enheter</span></div>
+        <div class="muted small" id="sum-meta"></div>
+      </div>
+      <input id="filter" class="search" type="search" placeholder="Sök namn, IP eller port" autocomplete="off">
+      <ul id="device-list" class="list"></ul>
+    </div>
+
+    <div class="actions">
+      <div id="progress" class="progress" hidden><div id="progress-bar"></div></div>
+      <button id="btn-scan" class="btn primary">Skanna nätverket</button>
+    </div>
+  </section>
+
+  <!-- VERKTYG -->
+  <section id="view-tools" class="view">
+    <header class="top">
+      <p class="eyebrow">Verktyg</p>
+      <h1>Hitta enheter</h1>
+    </header>
+
+    <div class="card tool">
+      <h3>Kolla en IP-adress</h3>
+      <p class="muted small">Svarar den? Vilka portar är öppna?</p>
+      <div class="row">
+        <input id="ip-input" class="input" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off">
+        <button id="btn-ip" class="btn primary sm">Kolla</button>
+      </div>
+      <div id="ip-result" class="result"></div>
+    </div>
+
+    <div class="card tool">
+      <h3>Hitta växelriktare</h3>
+      <p class="muted small">Letar efter enheter med Modbus TCP (502) och vanliga dataloggerportar (8899, 6607, 8484).</p>
+      <button id="btn-inverter" class="btn secondary">Sök i nätverket</button>
+      <div id="inv-result" class="result"></div>
+    </div>
+
+    <div class="card tool">
+      <h3>Wifi-info</h3>
+      <dl id="wifi-dl" class="dl"></dl>
+      <button id="btn-wifi" class="btn secondary">Uppdatera</button>
+    </div>
+  </section>
+
+  <!-- ENHETSDETALJ -->
+  <div id="sheet-bg" class="sheet-bg" hidden></div>
+  <div id="sheet" class="sheet" hidden>
+    <div class="grabber"></div>
+    <button id="sheet-close" class="close" aria-label="Stäng">✕</button>
+    <div id="sheet-body"></div>
+  </div>
+
+  <nav class="tabbar">
+    <button class="tab active" data-view="overview">
+      <svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Översikt</span>
+    </button>
+    <button class="tab" data-view="tools">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke-width="2.4"/><path d="m15.5 15.5 5 5" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <span>Verktyg</span>
+    </button>
+  </nav>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

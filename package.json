@@ -1,0 +1,16 @@
+{
+  "name": "natkoll",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nätkoll – enkel nätverksskanner för iPhone",
+  "scripts": {
+    "ios": "npx cap add ios && npx cap sync ios && node script/setup-native.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

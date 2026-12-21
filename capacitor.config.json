@@ -1,0 +1,9 @@
+{
+  "appId": "se.henrik.natkoll",
+  "appName": "Nätkoll",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#ffffff"
+  }
+}

@@ -1,0 +1,43 @@
+name: Nätkoll testbygge (simulator)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Hämta projektet
+        uses: actions/checkout@v4
+
+      - name: Välj Xcode 26
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26'
+
+      - name: Installera Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Skapa iOS-projekt
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+          node script/setup-native.mjs
+
+      - name: Bygg för simulator (ingen signering)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
