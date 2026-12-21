@@ -30,7 +30,8 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getWifiInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "scanPorts", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "scanPorts", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ping", returnType: CAPPluginReturnPromise)
     ]
 
     /// Portar som används för att upptäcka enheter. Både "öppen" och "nekad" betyder att enheten finns.
@@ -260,6 +261,34 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
             var res: JSObject = ["alive": alive, "openPorts": open.sorted().map { $0 as JSValue }]
             if let l = latency { res["latencyMs"] = Int(l.rounded()) }
             call.resolve(res)
+        }
+    }
+}
+
+// MARK: - ping
+
+extension NetScanPlugin {
+    /// Ett enskilt ping (ICMP). Svarar enheten inte på ICMP provas en TCP-anslutning mot `port`.
+    @objc func ping(_ call: CAPPluginCall) {
+        guard let ip = call.getString("ip"), let h = NetInfo.ipNumber(ip) else {
+            call.reject("Ogiltig IP-adress.")
+            return
+        }
+        let timeoutMs = call.getInt("timeoutMs") ?? 1000
+        let port = call.getInt("port")
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let ms = Probe.pingSweep(hosts: [h], timeout: Double(timeoutMs) / 1000)[h] {
+                call.resolve(["alive": true, "latencyMs": (ms * 10).rounded() / 10, "method": "icmp"])
+                return
+            }
+            if let p = port {
+                let r = Probe.tcp(ip: ip, ports: [p], timeoutMs: timeoutMs)
+                if r.alive, let l = r.latencyMs {
+                    call.resolve(["alive": true, "latencyMs": (l * 10).rounded() / 10, "method": "tcp"])
+                    return
+                }
+            }
+            call.resolve(["alive": false])
         }
     }
 }

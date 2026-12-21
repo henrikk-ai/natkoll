@@ -98,3 +98,17 @@ h1 { margin: 2px 0 0; font-size: 38px; font-weight: 700; letter-spacing: -0.02em
 .sheet .section { margin-top: 18px; }
 .sheet .section h4 { margin: 0 0 6px; font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .note { font-size: 13px; color: var(--muted); margin-top: 18px; }
+
+.tag.new { background: #E8F1FF; color: #1857D9; }
+.tag.web { background: #F0EEFC; color: #6346D6; }
+.list-head { list-style: none; margin: 22px 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.dev.off { opacity: .55; }
+.icon-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.icon-pick { border: 1px solid var(--line); background: #fff; border-radius: 10px; font-size: 22px; padding: 6px 0; cursor: pointer; }
+.icon-pick.on { border-color: var(--blue); background: var(--blue-soft); }
+.icon-pick.auto { font-size: 13px; color: var(--muted); }
+.mon-now { font-size: 44px; font-weight: 700; margin: 16px 0 6px; font-variant-numeric: tabular-nums; }
+.mon-now .muted { font-size: 18px; font-weight: 500; }
+.mon-chart { width: 100%; height: 120px; background: var(--card); border-radius: 12px; }
+.mon-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
+.mon-stats b { font-size: 15px; }

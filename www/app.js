@@ -18,7 +18,8 @@ const FULL_PORTS = [21, 22, 23, 25, 53, 80, 81, 110, 139, 143, 443, 445, 502, 51
   5000, 5001, 5900, 6607, 7000, 8000, 8008, 8009, 8080, 8081, 8123, 8443, 8484, 8883, 8899, 9000, 9100, 49152, 62078];
 
 /* ---------- Tillstånd ---------- */
-const state = { wifi: null, scan: load('lastScan'), names: load('names') || {}, scanning: false };
+const state = { wifi: null, scan: load('lastScan'), names: load('names') || {}, icons: load('icons') || {}, known: load('known') || {}, scanning: false };
+const ICONS = ['📡', '📱', '💻', '🖥️', '📺', '🔊', '🖨️', '📷', '💡', '🔌', '☀️', '🔋', '🚗', '🎮', '⌚', '🏠', '🌡️', '🔒', '❓'];
 
 function load(k) { try { return JSON.parse(localStorage.getItem('natkoll.' + k)); } catch { return null; } }
 function save(k, v) { try { localStorage.setItem('natkoll.' + k, JSON.stringify(v)); } catch {} }
@@ -104,12 +105,43 @@ $('#btn-scan').addEventListener('click', async () => {
     const res = await runScan();
     if (!res) return;
     state.scan = { ...res, at: Date.now(), ssid: state.wifi?.ssid };
+    updateKnown(state.scan);
     save('lastScan', state.scan);
     renderResults();
   } catch (e) { alert('Skanningen misslyckades: ' + (e.message || e)); }
 });
 
 $('#filter').addEventListener('input', renderResults);
+
+/* Kända enheter per nätverk, för att märka nya och visa offline */
+function netKey(sc) { return (sc && sc.ssid) || state.wifi?.ssid || 'nät'; }
+function updateKnown(sc) {
+  const key = netKey(sc);
+  const known = state.known[key] || (state.known[key] = {});
+  const firstScan = Object.keys(known).length === 0;
+  const now = Date.now();
+  for (const d of sc.devices) {
+    const k = known[d.ip];
+    d.isNew = !k && !firstScan;
+    known[d.ip] = { firstSeen: k ? k.firstSeen : now, lastSeen: now, label: deviceName(d), icon: guessIcon(d) };
+  }
+  save('known', state.known);
+}
+function offlineDevices(sc) {
+  const known = state.known[netKey(sc)] || {};
+  const online = new Set(sc.devices.map(d => d.ip));
+  const monthAgo = Date.now() - 30 * 864e5;
+  return Object.entries(known)
+    .filter(([ip, k]) => !online.has(ip) && k.lastSeen > monthAgo)
+    .map(([ip, k]) => ({ ip, ...k }));
+}
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 60) return `${m} min sedan`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} tim sedan`;
+  return `${Math.round(h / 24)} dagar sedan`;
+}
 
 const MAC_LIKE = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i;
 const NAME_PRIORITY = ['friendly', 'airplay', 'googlecast', 'raop', 'spotify-connect', 'sonos', 'companion-link', 'smb', 'ipp', 'printer', 'hap', 'http'];
@@ -133,6 +165,7 @@ function deviceName(d) {
 function cleanHost(h) { return h ? h.replace(/\.(local|lan|home|localdomain|fritz\.box)\.?$/i, '') : ''; }
 
 function guessIcon(d) {
+  if (state.icons[d.ip]) return state.icons[d.ip];
   const p = new Set(d.openPorts || []), s = (d.services || []).join(' ') + ' ' + (d.bonjourName || '') + ' ' + (d.hostname || '');
   if (d.isSelf) return '📱';
   if (d.isGatewayGuess || p.has(53)) return '📡';
@@ -157,7 +190,8 @@ function renderResults() {
 
   const when = new Date(sc.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' });
   $('#sum-count').textContent = sc.devices.length;
-  $('#sum-meta').textContent = `${when} · ${sc.durationMs ? (sc.durationMs / 1000).toFixed(0) + ' s' : ''}`;
+  const newCount = sc.devices.filter(d => d.isNew).length;
+  $('#sum-meta').textContent = [newCount ? `${newCount} ny${newCount > 1 ? 'a' : ''}` : '', when, sc.durationMs ? (sc.durationMs / 1000).toFixed(0) + ' s' : ''].filter(Boolean).join(' · ');
 
   const q = $('#filter').value.trim().toLowerCase();
   const list = sc.devices
@@ -167,9 +201,11 @@ function renderResults() {
 
   $('#device-list').innerHTML = list.map(d => {
     const tags = [];
+    if (d.isNew) tags.push('<span class="tag new">Ny</span>');
     if (d.isSelf) tags.push('<span class="tag green">Du</span>');
     if (d.isGatewayGuess) tags.push('<span class="tag">Router?</span>');
     if ((d.openPorts || []).some(p => INVERTER_PORTS.includes(p))) tags.push('<span class="tag orange">Modbus</span>');
+    if ((d.openPorts || []).some(p => WEB_PORTS[p])) tags.push('<span class="tag web">Webb</span>');
     const ports = [d.model, ...new Set((d.openPorts || []).map(p => PORT_NAMES[p] || p))].filter(Boolean).slice(0, 4).join(', ');
     return `<li class="dev" data-ip="${esc(d.ip)}">
       <div class="ico">${guessIcon(d)}</div>
@@ -178,7 +214,33 @@ function renderResults() {
         <div class="dev-sub">${esc(d.ip)}${ports ? ' · ' + esc(ports) : ''}</div>
       </div><div class="chev">›</div></li>`;
   }).join('') || '<li class="muted small" style="padding:16px 2px">Inga träffar.</li>';
+
+  const off = offlineDevices(sc).filter(o => !q || [o.label, o.ip].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+  $('#offline-list').innerHTML = off.length ? `<li class="list-head">Offline (${off.length})</li>` + off.map(o => `
+    <li class="dev off" data-off="${esc(o.ip)}">
+      <div class="ico">${esc(state.icons[o.ip] || o.icon || '🔌')}</div>
+      <div class="dev-main">
+        <div class="dev-name">${esc(state.names[o.ip] || o.label)}</div>
+        <div class="dev-sub">${esc(o.ip)} · sågs ${ago(o.lastSeen)}</div>
+      </div><div class="chev">›</div></li>`).join('') : '';
 }
+
+$('#offline-list').addEventListener('click', e => {
+  const li = e.target.closest('[data-off]');
+  if (!li) return;
+  const ip = li.dataset.off, k = (state.known[netKey(state.scan)] || {})[ip];
+  if (!k) return;
+  $('#sheet-body').innerHTML = `
+    <h2>${esc(state.icons[ip] || k.icon || '🔌')} ${esc(state.names[ip] || k.label)}</h2>
+    <div class="muted">${esc(ip)} · offline</div>
+    <div class="section"><dl class="dl"><dt>Först sedd</dt><dd>${new Date(k.firstSeen).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}</dd>
+      <dt>Senast sedd</dt><dd>${new Date(k.lastSeen).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}</dd></dl></div>
+    <button id="btn-forget" class="btn secondary">Glöm enheten</button>
+    <p class="note">Enheter känns igen på IP-adressen. Om routern ger en enhet en ny adress kan den visas som offline här och som ny i listan.</p>`;
+  showSheet(true);
+  $('#btn-forget').onclick = () => { delete state.known[netKey(state.scan)][ip]; save('known', state.known); renderResults(); showSheet(false); };
+});
 
 $('#device-list').addEventListener('click', e => {
   const li = e.target.closest('.dev');
@@ -208,9 +270,13 @@ function openDevice(d) {
     ${d.services && d.services.length ? `<div class="section"><h4>Tjänster</h4><div class="ports">${d.services.map(s => `<span class="port">${esc(s)}</span>`).join('')}</div></div>` : ''}
     <div class="section"><h4>Öppna portar</h4><div id="dev-ports">${portChips(d.openPorts, d.ip)}</div>
       <button id="btn-deep" class="btn secondary">Djupare portskanning</button></div>
+    <button id="btn-monitor" class="btn primary" style="margin-top:18px">Övervaka anslutningen</button>
     <div class="section"><h4>Eget namn</h4>
       <div class="row"><input id="nick" class="input" placeholder="T.ex. Växelriktare" value="${esc(state.names[d.ip] || '')}">
       <button id="btn-nick" class="btn primary sm">Spara</button></div></div>
+    <div class="section"><h4>Ikon</h4>
+      <div class="icon-grid">${ICONS.map(i => `<button class="icon-pick${guessIcon(d) === i ? ' on' : ''}" data-icon="${i}">${i}</button>`).join('')}
+      <button class="icon-pick auto" data-icon="">Auto</button></div></div>
     <p class="note">iOS låter inte appar läsa andra enheters MAC-adress, så tillverkare kan inte visas. Namn kommer från Bonjour och routerns DNS.</p>`;
   showSheet(true);
 
@@ -225,6 +291,13 @@ function openDevice(d) {
     } catch (e) { alert(e.message || e); }
     ev.target.disabled = false; ev.target.textContent = 'Djupare portskanning';
   };
+  $('#btn-monitor').onclick = () => openMonitor(d);
+  document.querySelectorAll('.icon-pick').forEach(b => b.onclick = () => {
+    if (b.dataset.icon) state.icons[d.ip] = b.dataset.icon; else delete state.icons[d.ip];
+    save('icons', state.icons);
+    renderResults();
+    openDevice(d);
+  });
   $('#btn-nick').onclick = () => {
     const v = $('#nick').value.trim();
     if (v) state.names[d.ip] = v; else delete state.names[d.ip];
@@ -234,7 +307,69 @@ function openDevice(d) {
   };
 }
 
-function showSheet(on) { $('#sheet').hidden = !on; $('#sheet-bg').hidden = !on; }
+/* ---------- Övervakning ---------- */
+let monitorTimer = null, monitorGen = 0;
+function stopMonitor() { monitorGen++; if (monitorTimer) { clearTimeout(monitorTimer); monitorTimer = null; } }
+
+function openMonitor(d) {
+  stopMonitor();
+  const samples = [];   // ms eller null (tapp)
+  const port = (d.openPorts || [])[0];
+  $('#sheet-body').innerHTML = `
+    <h2>${guessIcon(d)} ${esc(deviceName(d))}</h2>
+    <div class="muted">${esc(d.ip)} · pingar varannan sekund</div>
+    <div class="mon-now"><span id="mon-cur">–</span><span class="muted"> ms</span></div>
+    <svg id="mon-chart" class="mon-chart" viewBox="0 0 300 100" preserveAspectRatio="none"></svg>
+    <div class="mon-stats" id="mon-stats"></div>
+    <button id="btn-mon-stop" class="btn secondary">Stoppa</button>
+    <p class="note">Röda staplar är svar som uteblev. Svarar enheten inte på ping används en anslutning mot port ${port || '–'} i stället.</p>`;
+  showSheet(true);
+  $('#btn-mon-stop').onclick = () => {
+    if (monitorTimer) { stopMonitor(); $('#btn-mon-stop').textContent = 'Starta igen'; }
+    else { $('#btn-mon-stop').textContent = 'Stoppa'; monitorTimer = setTimeout(tick, 0); }
+  };
+
+  const draw = () => {
+    const ok = samples.filter(v => v != null);
+    const max = Math.max(20, ...ok) * 1.15;
+    const w = 300 / 60;
+    $('#mon-chart').innerHTML = samples.map((v, i) => {
+      const x = (60 - samples.length + i) * w;
+      if (v == null) return `<rect x="${x + 0.5}" y="0" width="${w - 1}" height="100" fill="#F7D4D4"/>`;
+      const h = Math.max(2, v / max * 100);
+      return `<rect x="${x + 0.5}" y="${100 - h}" width="${w - 1}" height="${h}" rx="1" fill="#2F6BF2"/>`;
+    }).join('');
+    const last = samples[samples.length - 1];
+    $('#mon-cur').textContent = last == null ? 'Inget svar' : Math.round(last);
+    $('#mon-cur').style.color = last == null ? 'var(--orange)' : '';
+    const lost = samples.length - ok.length;
+    const avg = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
+    $('#mon-stats').innerHTML = [
+      ['Skickade', total], ['Tappade', `${lostTotal} (${total ? Math.round(100 * lostTotal / total) : 0} %)`],
+      ['Snitt', avg != null ? avg.toFixed(1) + ' ms' : '–'],
+      ['Min / max', ok.length ? `${Math.min(...ok).toFixed(1)} / ${Math.max(...ok).toFixed(1)} ms` : '–']
+    ].map(([k, v]) => `<div><div class="muted small">${k}</div><b>${v}</b></div>`).join('');
+  };
+
+  let total = 0, lostTotal = 0;
+  const tick = async () => {
+    const gen = monitorGen;
+    let ms = null;
+    try {
+      const r = await NetScan.ping({ ip: d.ip, timeoutMs: 1500, port });
+      if (r.alive) ms = r.latencyMs;
+    } catch {}
+    if (gen !== monitorGen) return;
+    total++; if (ms == null) lostTotal++;
+    samples.push(ms); if (samples.length > 60) samples.shift();
+    if ($('#mon-chart')) draw();
+    if (!$('#sheet').hidden && $('#mon-chart')) monitorTimer = setTimeout(tick, 2000);
+    else stopMonitor();
+  };
+  monitorTimer = setTimeout(tick, 0);
+}
+
+function showSheet(on) { if (!on) stopMonitor(); $('#sheet').hidden = !on; $('#sheet-bg').hidden = !on; }
 $('#sheet-bg').addEventListener('click', () => showSheet(false));
 $('#sheet-close').addEventListener('click', () => showSheet(false));
 
@@ -294,6 +429,11 @@ function createMock() {
     async scan() {
       for (let i = 0; i <= 254; i += 17) { listeners.forEach(f => f({ done: Math.min(i, 254), total: 254 })); await wait(90); }
       return { devices: JSON.parse(JSON.stringify(devices)), durationMs: 9400 };
+    },
+    async ping({ ip }) {
+      await wait(150);
+      const d = devices.find(x => x.ip === ip);
+      return d && Math.random() > 0.08 ? { alive: true, latencyMs: Math.round((d.latencyMs + Math.random() * 12) * 10) / 10 } : { alive: false };
     },
     async scanPorts({ ip }) {
       await wait(700);
