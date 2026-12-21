@@ -112,6 +112,10 @@
     </button>
   </nav>
 </main>
+<script>
+  window.addEventListener('error', e => { const el = document.getElementById('ov-sub'); if (el) el.textContent = 'Fel i appen: ' + e.message; });
+</script>
+<script src="capacitor.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
