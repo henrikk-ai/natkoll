@@ -212,6 +212,10 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
                 if let b = bonjourHits[ip] {
                     d["bonjourName"] = b.name
                     d["services"] = b.types.sorted().map { $0 as JSValue }
+                    var names: JSObject = [:]
+                    for (k, v) in b.names { names[k] = v }
+                    d["bonjourNames"] = names
+                    if let m = b.model { d["model"] = m }
                 }
                 devices.append(d as JSValue)
             }
@@ -522,7 +526,7 @@ enum Probe {
 // MARK: - Bonjour
 
 final class BonjourScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    struct Hit { var name: String; var types: Set<String> }
+    struct Hit { var name: String; var types: Set<String>; var names: [String: String] = [:]; var model: String? }
 
     static let types = [
         "_http._tcp.", "_https._tcp.", "_ssh._tcp.", "_smb._tcp.", "_afpovertcp._tcp.", "_rfb._tcp.",
@@ -571,6 +575,17 @@ final class BonjourScanner: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
             let ip = NetInfo.ipString(UInt32(bigEndian: sin.sin_addr.s_addr))
             var hit = hits[ip] ?? Hit(name: sender.name, types: [])
             hit.types.insert(type)
+            hit.names[type] = sender.name
+            // TXT-posten innehåller ofta det vänliga namnet (fn) och modellen (md/am/model)
+            if let txt = sender.txtRecordData() {
+                let dict = NetService.dictionary(fromTXTRecord: txt)
+                func value(_ k: String) -> String? {
+                    guard let d = dict[k], let v = String(data: d, encoding: .utf8), !v.isEmpty else { return nil }
+                    return v
+                }
+                if let fn = value("fn") { hit.names["friendly"] = fn }
+                if let m = value("md") ?? value("am") ?? value("model") ?? value("ty") { hit.model = m }
+            }
             hits[ip] = hit
         }
     }

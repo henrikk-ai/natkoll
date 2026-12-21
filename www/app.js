@@ -111,8 +111,24 @@ $('#btn-scan').addEventListener('click', async () => {
 
 $('#filter').addEventListener('input', renderResults);
 
+const MAC_LIKE = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i;
+const NAME_PRIORITY = ['friendly', 'airplay', 'googlecast', 'raop', 'spotify-connect', 'sonos', 'companion-link', 'smb', 'ipp', 'printer', 'hap', 'http'];
+
+function cleanBonjour(n) {
+  if (!n) return '';
+  n = n.replace(/^[0-9A-F]{12}@/i, '').trim();        // AirPlay-högtalare: "MAC@Namn"
+  return MAC_LIKE.test(n) ? '' : n;
+}
+
+function bestBonjourName(d) {
+  const all = d.bonjourNames || {};
+  for (const t of NAME_PRIORITY) { const n = cleanBonjour(all[t]); if (n) return n; }
+  for (const v of Object.values(all)) { const n = cleanBonjour(v); if (n) return n; }
+  return cleanBonjour(d.bonjourName);
+}
+
 function deviceName(d) {
-  return state.names[d.ip] || d.bonjourName || cleanHost(d.hostname) || (d.isSelf ? 'Den här iPhonen' : d.isGatewayGuess ? 'Router' : 'Okänd enhet');
+  return state.names[d.ip] || bestBonjourName(d) || cleanHost(d.hostname) || d.model || (d.isSelf ? 'Den här iPhonen' : d.isGatewayGuess ? 'Router' : 'Okänd enhet');
 }
 function cleanHost(h) { return h ? h.replace(/\.(local|lan|home|localdomain|fritz\.box)\.?$/i, '') : ''; }
 
@@ -122,7 +138,9 @@ function guessIcon(d) {
   if (d.isGatewayGuess || p.has(53)) return '📡';
   if (INVERTER_PORTS.some(x => p.has(x))) return '☀️';
   if (/printer|ipp|pdl/i.test(s) || p.has(9100) || p.has(631)) return '🖨️';
-  if (/googlecast|airplay|raop|tv|roku|chromecast|sonos|spotify/i.test(s) || p.has(8008) || p.has(8009) || p.has(7000)) return '📺';
+  if (/sonos|spotify-connect|speaker|homepod|soundbar|s710/i.test(s + ' ' + (d.model || ''))) return '🔊';
+  if (/raop/i.test(s) && !/airplay|googlecast/i.test(s)) return '🔊';
+  if (/googlecast|airplay|raop|tv|roku|chromecast/i.test(s) || p.has(8008) || p.has(8009) || p.has(7000)) return '📺';
   if (p.has(62078) || /iphone|ipad/i.test(s)) return '📱';
   if (/macbook|imac|workstation|smb|afp|rfb|desktop|laptop|pc/i.test(s) || p.has(445) || p.has(3389)) return '💻';
   if (/hap|homekit|matter|hue|shelly|tasmota|esp/i.test(s) || p.has(1883)) return '💡';
@@ -143,7 +161,7 @@ function renderResults() {
 
   const q = $('#filter').value.trim().toLowerCase();
   const list = sc.devices
-    .filter(d => !q || [deviceName(d), d.ip, d.hostname, d.bonjourName, ...(d.services || []),
+    .filter(d => !q || [deviceName(d), d.ip, d.hostname, d.bonjourName, d.model, ...(d.services || []),
       ...(d.openPorts || []).map(p => p + ' ' + (PORT_NAMES[p] || ''))].join(' ').toLowerCase().includes(q))
     .sort((a, b) => ipNum(a.ip) - ipNum(b.ip));
 
@@ -152,7 +170,7 @@ function renderResults() {
     if (d.isSelf) tags.push('<span class="tag green">Du</span>');
     if (d.isGatewayGuess) tags.push('<span class="tag">Router?</span>');
     if ((d.openPorts || []).some(p => INVERTER_PORTS.includes(p))) tags.push('<span class="tag orange">Modbus</span>');
-    const ports = [...new Set((d.openPorts || []).map(p => PORT_NAMES[p] || p))].slice(0, 4).join(', ');
+    const ports = [d.model, ...new Set((d.openPorts || []).map(p => PORT_NAMES[p] || p))].filter(Boolean).slice(0, 4).join(', ');
     return `<li class="dev" data-ip="${esc(d.ip)}">
       <div class="ico">${guessIcon(d)}</div>
       <div class="dev-main">
@@ -180,7 +198,7 @@ function portChips(ports, ip) {
 function openDevice(d) {
   if (!d) return;
   const rows = [
-    ['IP', d.ip], ['Värdnamn', d.hostname], ['Bonjour-namn', d.bonjourName],
+    ['IP', d.ip], ['Modell', d.model], ['Värdnamn', d.hostname], ['Bonjour-namn', d.bonjourName],
     ['Svarstid', d.latencyMs != null ? d.latencyMs + ' ms' : null], ['Hittad via', (d.foundBy || []).join(', ')]
   ].filter(r => r[1]);
   $('#sheet-body').innerHTML = `
