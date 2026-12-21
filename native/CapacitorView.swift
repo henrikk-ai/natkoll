@@ -31,7 +31,8 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
         CAPPluginMethod(name: "getWifiInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanPorts", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "ping", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "ping", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "speedTest", returnType: CAPPluginReturnPromise)
     ]
 
     /// Portar som används för att upptäcka enheter. Både "öppen" och "nekad" betyder att enheten finns.
@@ -290,6 +291,85 @@ extension NetScanPlugin {
             }
             call.resolve(["alive": false])
         }
+    }
+}
+
+// MARK: - Hastighetstest
+
+extension NetScanPlugin {
+    /// Laddar ner under en kort stund och räknar ut hastigheten. Använder aldrig mobildata.
+    @objc func speedTest(_ call: CAPPluginCall) {
+        let seconds = Double(call.getInt("durationMs") ?? 1000) / 1000
+        let urlString = call.getString("url") ?? "https://speed.cloudflare.com/__down?bytes=50000000"
+        guard let url = URL(string: urlString) else {
+            call.reject("Ogiltig adress.")
+            return
+        }
+        SpeedTester(url: url, duration: seconds) { bytes, elapsed, error in
+            if bytes == 0 || elapsed <= 0 {
+                call.reject(error ?? "Ingen data togs emot.")
+            } else {
+                let mbps = Double(bytes) * 8 / elapsed / 1_000_000
+                call.resolve(["mbps": (mbps * 10).rounded() / 10, "bytes": bytes, "seconds": elapsed])
+            }
+        }.run()
+    }
+}
+
+final class SpeedTester: NSObject, URLSessionDataDelegate {
+    private let url: URL
+    private let duration: Double
+    private let completion: (Int, Double, String?) -> Void
+    private var session: URLSession?
+    private var bytes = 0
+    private var firstByte: Date?
+    private var finished = false
+    private var keepAlive: SpeedTester?
+    private let lock = NSLock()
+
+    init(url: URL, duration: Double, completion: @escaping (Int, Double, String?) -> Void) {
+        self.url = url
+        self.duration = duration
+        self.completion = completion
+    }
+
+    func run() {
+        keepAlive = self
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.allowsCellularAccess = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 8
+        let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        session = s
+        s.dataTask(with: url).resume()
+        DispatchQueue.global().asyncAfter(deadline: .now() + duration + 6) { [weak self] in
+            self?.finish("Tidsgränsen nåddes.")
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        if firstByte == nil { firstByte = Date() }
+        bytes += data.count
+        let enough = Date().timeIntervalSince(firstByte!) >= duration
+        lock.unlock()
+        if enough { finish(nil) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        finish(error?.localizedDescription)
+    }
+
+    private func finish(_ error: String?) {
+        lock.lock()
+        if finished { lock.unlock(); return }
+        finished = true
+        let total = bytes
+        let elapsed = firstByte.map { Date().timeIntervalSince($0) } ?? 0
+        lock.unlock()
+        session?.invalidateAndCancel()
+        completion(total, elapsed, total > 0 ? nil : error)
+        keepAlive = nil
     }
 }
 

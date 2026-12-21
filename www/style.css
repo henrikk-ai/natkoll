@@ -112,3 +112,6 @@ h1 { margin: 2px 0 0; font-size: 38px; font-weight: 700; letter-spacing: -0.02em
 .mon-chart { width: 100%; height: 120px; background: var(--card); border-radius: 12px; }
 .mon-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
 .mon-stats b { font-size: 15px; }
+
+.q-rate { font-size: 40px; font-weight: 700; margin: 14px 0 4px; }
+.q-h { margin: 16px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }

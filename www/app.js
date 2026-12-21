@@ -369,6 +369,103 @@ function openMonitor(d) {
   monitorTimer = setTimeout(tick, 0);
 }
 
+/* ---------- Wifi-kvalitet ---------- */
+function routerTarget() {
+  const devs = state.scan?.devices || [];
+  const r = devs.find(d => d.isGatewayGuess) || devs.find(d => (d.openPorts || []).includes(53));
+  const ip = r?.ip || state.wifi?.gatewayGuess;
+  const port = r ? ([80, 443, 53].find(p => (r.openPorts || []).includes(p)) || (r.openPorts || [])[0]) : 80;
+  return ip ? { ip, port } : null;
+}
+
+function rateQuality(lossPct, avgMs, mbps, bestMbps) {
+  const rel = mbps != null && bestMbps > 5 ? mbps / bestMbps : null;
+  if (lossPct >= 10 || avgMs >= 60 || (rel != null && rel < 0.25)) return ['Svag', 'var(--orange)'];
+  if (lossPct >= 3 || avgMs >= 20 || (rel != null && rel < 0.6)) return ['Okej', '#C9A400'];
+  return ['Bra', 'var(--green)'];
+}
+
+function openQuality() {
+  const target = routerTarget();
+  if (!target) { alert('Hittar ingen router. Kontrollera att du är ansluten till wifi.'); return; }
+  stopMonitor();
+  const gen = monitorGen;
+  const pings = [], speeds = [];
+  let best = 0, speedBusy = false, speedError = '';
+
+  $('#sheet-body').innerHTML = `
+    <h2>📶 Wifi-kvalitet</h2>
+    <div class="muted">Mot routern ${esc(target.ip)}${state.wifi?.ssid ? ' · ' + esc(state.wifi.ssid) : ''}</div>
+    <div class="q-rate" id="q-rate">Mäter …</div>
+    <div class="mon-stats" id="q-stats"></div>
+    <h4 class="q-h">Svarstid mot routern (senaste 30 s)</h4>
+    <svg id="q-ping" class="mon-chart" viewBox="0 0 300 100" preserveAspectRatio="none"></svg>
+    <h4 class="q-h">Nedladdning (Mbit/s)</h4>
+    <svg id="q-speed" class="mon-chart" viewBox="0 0 300 100" preserveAspectRatio="none"></svg>
+    <button id="btn-q-stop" class="btn secondary">Stoppa</button>
+    <p class="note">iOS lämnar inte ut signalstyrkan i dBm, så betyget bygger på svarstid, tapp och hastighet jämfört med det bästa som uppmätts under mätningen. Hastigheten mäts med en kort nedladdning från Cloudflare var sjätte sekund, aldrig över mobildata. Håll skärmen tänd medan du mäter.</p>`;
+  showSheet(true);
+  $('#btn-q-stop').onclick = () => { stopMonitor(); $('#btn-q-stop').textContent = 'Stoppad'; $('#btn-q-stop').disabled = true; };
+
+  const bars = (el, data, n, fmt) => {
+    const ok = data.filter(v => v != null);
+    const max = Math.max(fmt.min, ...ok) * 1.15, w = 300 / n;
+    el.innerHTML = data.map((v, i) => {
+      const x = (n - data.length + i) * w;
+      if (v == null) return `<rect x="${x + 0.5}" y="0" width="${Math.max(1, w - 1)}" height="100" fill="#F7D4D4"/>`;
+      const hgt = Math.max(2, v / max * 100);
+      return `<rect x="${x + 0.5}" y="${100 - hgt}" width="${Math.max(1, w - 1)}" height="${hgt}" rx="1" fill="${fmt.color}"/>`;
+    }).join('');
+  };
+
+  const draw = () => {
+    if (!$('#q-ping')) return;
+    const recent = pings.slice(-20), ok = recent.filter(v => v != null);
+    const loss = recent.length ? 100 * (recent.length - ok.length) / recent.length : 0;
+    const avg = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
+    const jitter = ok.length > 1 ? ok.slice(1).reduce((a, v, i) => a + Math.abs(v - ok[i]), 0) / (ok.length - 1) : null;
+    const lastSpeed = speeds.filter(v => v != null).slice(-1)[0] ?? null;
+    if (recent.length >= 4) {
+      const [label, color] = ok.length ? rateQuality(loss, avg, lastSpeed, best) : ['Ingen kontakt', 'var(--orange)'];
+      $('#q-rate').textContent = label; $('#q-rate').style.color = color;
+    }
+    $('#q-stats').innerHTML = [
+      ['Svarstid', avg != null ? avg.toFixed(0) + ' ms' : '–'],
+      ['Jitter', jitter != null ? jitter.toFixed(0) + ' ms' : '–'],
+      ['Tapp', recent.length ? loss.toFixed(0) + ' %' : '–'],
+      ['Hastighet', lastSpeed != null ? lastSpeed.toFixed(0) + ' Mbit/s' : (speedError ? 'fel' : '…')]
+    ].map(([k, v]) => `<div><div class="muted small">${k}</div><b>${v}</b></div>`).join('');
+    bars($('#q-ping'), pings, 60, { min: 20, color: '#2F6BF2' });
+    bars($('#q-speed'), speeds, 20, { min: 10, color: '#12A150' });
+  };
+
+  const pingTick = async () => {
+    let ms = null;
+    try { const r = await NetScan.ping({ ip: target.ip, timeoutMs: 800, port: target.port }); if (r.alive) ms = r.latencyMs; } catch {}
+    if (gen !== monitorGen) return;
+    pings.push(ms); if (pings.length > 60) pings.shift();
+    draw();
+    monitorTimer = setTimeout(pingTick, 500);
+  };
+  const speedTick = async () => {
+    if (gen !== monitorGen) return;
+    if (!speedBusy) {
+      speedBusy = true;
+      let v = null;
+      try { v = (await NetScan.speedTest({ durationMs: 1000 })).mbps; speedError = ''; } catch (e) { speedError = e.message || String(e); }
+      speedBusy = false;
+      if (gen !== monitorGen) return;
+      speeds.push(v); if (speeds.length > 20) speeds.shift();
+      if (v != null) best = Math.max(best, v);
+      draw();
+    }
+    setTimeout(speedTick, 6000);
+  };
+  pingTick();
+  speedTick();
+}
+$('#btn-quality').addEventListener('click', openQuality);
+
 function showSheet(on) { if (!on) stopMonitor(); $('#sheet').hidden = !on; $('#sheet-bg').hidden = !on; }
 $('#sheet-bg').addEventListener('click', () => showSheet(false));
 $('#sheet-close').addEventListener('click', () => showSheet(false));
@@ -435,6 +532,7 @@ function createMock() {
       const d = devices.find(x => x.ip === ip);
       return d && Math.random() > 0.08 ? { alive: true, latencyMs: Math.round((d.latencyMs + Math.random() * 12) * 10) / 10 } : { alive: false };
     },
+    async speedTest() { await wait(1000); return { mbps: Math.round(80 + Math.random() * 120) }; },
     async scanPorts({ ip }) {
       await wait(700);
       const d = devices.find(x => x.ip === ip);
