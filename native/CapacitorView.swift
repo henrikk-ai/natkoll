@@ -693,7 +693,16 @@ final class BonjourScanner: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
                     return v
                 }
                 if let fn = value("fn") { hit.names["friendly"] = fn }
-                if let m = value("md") ?? value("am") ?? value("model") ?? value("ty") { hit.model = m }
+                let modelKeys: [String]
+                switch type {
+                case "googlecast": modelKeys = ["md"]
+                case "airplay", "raop": modelKeys = ["am", "model"]
+                case "ipp", "ipps", "printer", "pdl-datastream": modelKeys = ["ty", "product"]
+                default: modelKeys = ["model"]
+                }
+                if hit.model == nil || type == "device-info" || type == "googlecast" {
+                    if let m = modelKeys.compactMap({ value($0) }).first { hit.model = m }
+                }
             }
             hits[ip] = hit
         }
