@@ -202,3 +202,8 @@ input[type=range]{accent-color:var(--signal);width:100%;min-height:32px}
 .adv summary{cursor:pointer;min-height:40px;color:var(--muted)}
 .flash{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--safe-top) + 14px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
 .flash.on{opacity:1}
+
+.play-here{flex:none;min-height:38px;padding:8px 12px;font-size:14px;background:var(--signal);color:var(--ink)}
+.help{margin-top:12px;padding:14px;border-radius:14px;background:var(--surface);border:2px solid var(--signal)}
+.help p{margin:0 0 10px;font-size:15px}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--safe-top);background:var(--paper);z-index:20}

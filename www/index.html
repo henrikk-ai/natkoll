@@ -69,6 +69,10 @@
     <section class="group">
       <h2>Högtalare i nätverket<small id="cast-n"></small></h2>
       <ul id="cast-list"><li class="dev"><div class="dev-main"><div class="dev-sub">Letar efter högtalare …</div></div></li></ul>
+      <div id="cast-help" class="help" hidden>
+        <p><b>Spotify känner inte till ”<span id="cast-help-name"></span>” än.</b> Öppna Spotify, tryck på högtalarikonen längst ner och välj den där en gång. Sedan kan du byta dit härifrån.</p>
+        <div class="row"><a class="btn signal" href="spotify:" style="text-align:center;text-decoration:none">Öppna Spotify</a><button class="btn ghost" onclick="this.closest('.help').hidden=true">Stäng</button></div>
+      </div>
       <button id="cast-refresh" class="btn ghost" style="margin-top:10px">Sök igen</button>
       <p class="note">Volym för Google Cast-högtalare och grupper ställs direkt på högtalaren, även när de spelar i grupp.</p>
     </section>

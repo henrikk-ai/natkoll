@@ -111,6 +111,7 @@ function render() {
   $a('#np-play').setAttribute('aria-label', playing ? 'Pausa' : 'Spela');
   if (!volDragging) { const v = player?.device?.volume_percent; $a('#np-vol').value = v ?? 0; $a('#np-vol').disabled = v == null; $a('#np-vol-v').textContent = v != null ? v + ' %' : '–'; }
 
+  if (casts.length && !document.activeElement?.dataset?.vol) renderCasts();
   $a('#sp-dev-n').textContent = devices.length || '';
   $a('#sp-devices').innerHTML = devices.length ? devices.map(d => `
     <li class="dev${d.is_active ? ' active' : ''}" data-dev="${esc(d.id)}">
@@ -129,7 +130,8 @@ function renderCasts() {
     const status = c.error ? 'Svarar inte' : [c.isGroup ? 'Grupp' : prettyModelA(c.model), c.app && c.app !== 'Backdrop' ? c.app + (c.statusText ? ': ' + c.statusText : '') : ''].filter(Boolean).join(', ');
     return `<li class="spk" data-i="${i}">
       <div class="spk-top"><div class="ico">${svgIcon(c.isGroup ? 'house' : 'speaker')}</div>
-        <div class="dev-main"><div class="dev-name">${esc(c.name)}</div><div class="dev-sub">${esc(status || c.host)}</div></div></div>
+        <div class="dev-main"><div class="dev-name">${esc(c.name)}${spDeviceFor(c)?.is_active ? '<span class="tag you">Spelar</span>' : ''}</div><div class="dev-sub">${esc(status || c.host)}</div></div>
+        ${loggedIn() && !spDeviceFor(c)?.is_active ? `<button class="btn sm play-here" data-play="${i}">Spela här</button>` : ''}</div>
       <div class="spk-vol"><button class="mute${c.muted ? ' on' : ''}" data-mute="${i}" aria-label="${c.muted ? 'Slå på ljudet' : 'Stäng av ljudet'}">${svgIcon(c.muted ? 'mute' : 'volume')}</button>
         <input type="range" min="0" max="100" step="1" value="${lvl ?? 0}" data-vol="${i}" ${lvl == null ? 'disabled' : ''} aria-label="Volym ${esc(c.name)}"><b>${lvl != null ? lvl + ' %' : '–'}</b></div>
     </li>`;
@@ -184,7 +186,22 @@ $a('#cast-list').addEventListener('input', e => {
   e.target.nextElementSibling.textContent = e.target.value + ' %';
   castSetVolume(casts[i], e.target.value / 100);
 });
+// Spotify-enheten med samma namn som Cast-högtalaren, om Spotify känner till den
+const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+function spDeviceFor(c) { return devices.find(d => norm(d.name) === norm(c.name)); }
+function explainCast(c) {
+  $a('#cast-help').hidden = false;
+  $a('#cast-help-name').textContent = c.name;
+  $a('#cast-help').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 $a('#cast-list').addEventListener('click', e => {
+  const p = e.target.closest('[data-play]');
+  if (p) {
+    const c = casts[p.dataset.play], d = spDeviceFor(c);
+    if (d) { p.textContent = 'Flyttar …'; p.disabled = true; act(() => sp('/me/player', 'PUT', { device_ids: [d.id], play: true }), 1500); }
+    else explainCast(c);
+    return;
+  }
   const b = e.target.closest('[data-mute]'); if (!b) return;
   const c = casts[b.dataset.mute]; c.muted = !c.muted; renderCasts(); castSetVolume(c, null, c.muted);
 });
