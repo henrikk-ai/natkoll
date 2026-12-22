@@ -39,6 +39,17 @@ ${bonjour.map(s => `		<string>${s}</string>`).join('\n')}
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>se.kusing.natkoll.spotify</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>natkoll-spotify</string></array>
+		</dict>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array><string>spotify</string></array>
 `;
 if (!plist.includes('NSLocalNetworkUsageDescription')) {
   plist = plist.replace(/<\/dict>\s*<\/plist>\s*$/, extra + '</dict>\n</plist>\n');

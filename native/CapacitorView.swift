@@ -6,6 +6,9 @@ import Capacitor
 import CoreLocation
 import NetworkExtension
 import Darwin
+import Network
+import AuthenticationServices
+import AVKit
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -32,7 +35,12 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
         CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanPorts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ping", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "speedTest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "speedTest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "spotifyAuth", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castDevices", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "castVolume", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "airplayPicker", returnType: CAPPluginReturnPromise)
     ]
 
     /// Portar som används för att upptäcka enheter. Både "öppen" och "nekad" betyder att enheten finns.
@@ -41,6 +49,9 @@ public class NetScanPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelega
     private var locationManager: CLLocationManager?
     private var pendingWifiCalls: [CAPPluginCall] = []
     private var scanRunning = false
+    var authSession: ASWebAuthenticationSession?
+    var routePicker: AVRoutePickerView?
+    var castBrowser: CastBrowser?
 
     override public func load() {
         // Höj gränsen för öppna filer så att många samtidiga anslutningsförsök ryms.
@@ -370,6 +381,276 @@ final class SpeedTester: NSObject, URLSessionDataDelegate {
         session?.invalidateAndCancel()
         completion(total, elapsed, total > 0 ? nil : error)
         keepAlive = nil
+    }
+}
+
+// MARK: - Spotify-inloggning
+
+extension NetScanPlugin: ASWebAuthenticationPresentationContextProviding {
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        return bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    /// Öppnar Spotifys inloggningssida och returnerar adressen som Spotify skickar tillbaka.
+    @objc func spotifyAuth(_ call: CAPPluginCall) {
+        guard let s = call.getString("url"), let url = URL(string: s), let scheme = call.getString("scheme") else {
+            call.reject("Saknar inloggningsadress.")
+            return
+        }
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { cb, err in
+                if let cb = cb {
+                    call.resolve(["url": cb.absoluteString])
+                } else if let e = err as NSError?, e.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                    call.reject("Inloggningen avbröts.")
+                } else {
+                    call.reject(err?.localizedDescription ?? "Inloggningen misslyckades.")
+                }
+                self.authSession = nil
+            }
+            session.presentationContextProvider = self
+            self.authSession = session
+            if !session.start() { call.reject("Kunde inte öppna inloggningen.") }
+        }
+    }
+}
+
+// MARK: - AirPlay
+
+extension NetScanPlugin {
+    /// Visar iOS egen AirPlay-väljare (samma som i Kontrollcenter).
+    @objc func airplayPicker(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.routePicker == nil, let view = self.bridge?.viewController?.view {
+                let p = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+                p.alpha = 0.01
+                view.addSubview(p)
+                self.routePicker = p
+            }
+            guard let button = self.routePicker?.subviews.compactMap({ $0 as? UIButton }).first else {
+                call.reject("AirPlay-väljaren gick inte att öppna.")
+                return
+            }
+            button.sendActions(for: .touchUpInside)
+            call.resolve()
+        }
+    }
+}
+
+// MARK: - Google Cast
+
+extension NetScanPlugin {
+    /// Letar efter Cast-högtalare och grupper i nätverket i ett par sekunder.
+    @objc func castDevices(_ call: CAPPluginCall) {
+        let seconds = Double(call.getInt("timeoutMs") ?? 2500) / 1000
+        DispatchQueue.main.async {
+            let browser = CastBrowser()
+            self.castBrowser = browser
+            browser.start()
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                browser.stop()
+                let list: [JSValue] = browser.devices.values.sorted { $0.name < $1.name }.map { d in
+                    var o: JSObject = ["id": d.id, "name": d.name, "host": d.host, "port": d.port, "isGroup": d.isGroup]
+                    if let m = d.model { o["model"] = m }
+                    return o as JSValue
+                }
+                self.castBrowser = nil
+                call.resolve(["devices": list])
+            }
+        }
+    }
+
+    @objc func castStatus(_ call: CAPPluginCall) {
+        guard let host = call.getString("host"), let port = call.getInt("port") else { call.reject("Saknar adress."); return }
+        CastClient(host: host, port: port).request(["type": "GET_STATUS"]) { status, err in
+            if let s = status { call.resolve(CastClient.summary(s)) } else { call.reject(err ?? "Inget svar.") }
+        }
+    }
+
+    @objc func castVolume(_ call: CAPPluginCall) {
+        guard let host = call.getString("host"), let port = call.getInt("port") else { call.reject("Saknar adress."); return }
+        var volume: [String: Any] = [:]
+        if let level = call.getDouble("level") { volume["level"] = max(0, min(1, level)) }
+        if let muted = call.getBool("muted") { volume["muted"] = muted }
+        CastClient(host: host, port: port).request(["type": "SET_VOLUME", "volume": volume]) { status, err in
+            if let s = status { call.resolve(CastClient.summary(s)) } else { call.reject(err ?? "Inget svar.") }
+        }
+    }
+}
+
+final class CastBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    struct Device { var id: String; var name: String; var model: String?; var host: String; var port: Int; var isGroup: Bool }
+    private var browser: NetServiceBrowser?
+    private var services: [NetService] = []
+    private(set) var devices: [String: Device] = [:]
+
+    func start() {
+        let b = NetServiceBrowser()
+        b.delegate = self
+        b.searchForServices(ofType: "_googlecast._tcp.", inDomain: "local.")
+        browser = b
+    }
+    func stop() { browser?.stop(); services.forEach { $0.stop() } }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        services.append(service)
+        service.delegate = self
+        service.resolve(withTimeout: 3)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        var txt: [String: String] = [:]
+        if let d = sender.txtRecordData() {
+            for (k, v) in NetService.dictionary(fromTXTRecord: d) { txt[k] = String(data: v, encoding: .utf8) }
+        }
+        var ip: String?
+        for data in sender.addresses ?? [] {
+            guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
+            var sin = sockaddr_in()
+            data.withUnsafeBytes { raw in _ = memcpy(&sin, raw.baseAddress!, MemoryLayout<sockaddr_in>.size) }
+            if sin.sin_family == sa_family_t(AF_INET) { ip = NetInfo.ipString(UInt32(bigEndian: sin.sin_addr.s_addr)); break }
+        }
+        guard let host = ip else { return }
+        let model = txt["md"]
+        let id = txt["id"] ?? sender.name
+        devices[id] = Device(id: id, name: txt["fn"] ?? sender.name, model: model, host: host, port: sender.port, isGroup: model == "Google Cast Group")
+    }
+}
+
+/// Minimal klient för Google Cast-protokollet (CastV2): TLS mot port 8009, längdprefixade protobuf-meddelanden med JSON.
+final class CastClient {
+    private let conn: NWConnection
+    private var buffer: [UInt8] = []
+    private let queue = DispatchQueue(label: "se.kusing.natkoll.cast")
+    private var keepAlive: CastClient?
+
+    init(host: String, port: Int) {
+        let tls = NWProtocolTLS.Options()
+        // Cast-enheter har självsignerade certifikat
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in complete(true) }, DispatchQueue.global())
+        let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+        conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: UInt16(clamping: port)) ?? 8009, using: params)
+    }
+
+    func request(_ payload: [String: Any], done: @escaping ([String: Any]?, String?) -> Void) {
+        keepAlive = self
+        var finished = false
+        let finish: ([String: Any]?, String?) -> Void = { r, e in
+            if finished { return }
+            finished = true
+            self.conn.cancel()
+            DispatchQueue.main.async { done(r, e) }
+            self.keepAlive = nil
+        }
+        queue.asyncAfter(deadline: .now() + 5) { finish(nil, "Högtalaren svarade inte.") }
+        conn.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                self.send(ns: "urn:x-cast:com.google.cast.tp.connection", ["type": "CONNECT"])
+                var p = payload
+                p["requestId"] = 1
+                self.send(ns: "urn:x-cast:com.google.cast.receiver", p)
+                self.readLoop { msg in
+                    if (msg["type"] as? String) == "RECEIVER_STATUS" { finish(msg, nil); return true }
+                    return false
+                }
+            case .failed(let e): finish(nil, e.localizedDescription)
+            case .cancelled: finish(nil, "Anslutningen stängdes.")
+            default: break
+            }
+        }
+        conn.start(queue: queue)
+    }
+
+    private func send(ns: String, _ obj: [String: Any]) {
+        guard let json = try? JSONSerialization.data(withJSONObject: obj), let text = String(data: json, encoding: .utf8) else { return }
+        conn.send(content: CastClient.encode(src: "sender-0", dst: "receiver-0", ns: ns, payload: text), completion: .contentProcessed { _ in })
+    }
+
+    private func readLoop(_ handle: @escaping ([String: Any]) -> Bool) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
+            if let d = data { self.buffer.append(contentsOf: d) }
+            while self.buffer.count >= 4 {
+                let len = Int(self.buffer[0]) << 24 | Int(self.buffer[1]) << 16 | Int(self.buffer[2]) << 8 | Int(self.buffer[3])
+                guard self.buffer.count >= 4 + len else { break }
+                let msg = Array(self.buffer[4..<(4 + len)])
+                self.buffer.removeFirst(4 + len)
+                if let text = CastClient.payload(msg), let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
+                    if handle(obj) { return }
+                }
+            }
+            if error == nil && !isComplete { self.readLoop(handle) }
+        }
+    }
+
+    static func varint(_ value: Int) -> [UInt8] {
+        var v = UInt64(value), out: [UInt8] = []
+        repeat {
+            var b = UInt8(v & 0x7F)
+            v >>= 7
+            if v != 0 { b |= 0x80 }
+            out.append(b)
+        } while v != 0
+        return out
+    }
+
+    static func encode(src: String, dst: String, ns: String, payload: String) -> Data {
+        var m: [UInt8] = [0x08, 0x00]
+        for (tag, s) in [(UInt8(0x12), src), (UInt8(0x1A), dst), (UInt8(0x22), ns)] {
+            let b = Array(s.utf8)
+            m.append(tag); m += varint(b.count); m += b
+        }
+        m += [0x28, 0x00]
+        let p = Array(payload.utf8)
+        m.append(0x32); m += varint(p.count); m += p
+        let n = UInt32(m.count)
+        return Data([UInt8(n >> 24 & 0xFF), UInt8(n >> 16 & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n & 0xFF)] + m)
+    }
+
+    static func readVarint(_ m: [UInt8], _ i: inout Int) -> Int {
+        var result = 0, shift = 0
+        while i < m.count {
+            let b = m[i]; i += 1
+            result |= Int(b & 0x7F) << shift
+            if b & 0x80 == 0 { break }
+            shift += 7
+            if shift > 56 { break }
+        }
+        return result
+    }
+
+    /// Plockar ut fält 6 (payload_utf8) ur ett CastMessage.
+    static func payload(_ m: [UInt8]) -> String? {
+        var i = 0
+        var result: String?
+        while i < m.count {
+            let key = readVarint(m, &i)
+            let field = key >> 3, wire = key & 7
+            if wire == 0 {
+                _ = readVarint(m, &i)
+            } else if wire == 2 {
+                let len = readVarint(m, &i)
+                guard len >= 0, i + len <= m.count else { return result }
+                if field == 6 { result = String(bytes: m[i..<(i + len)], encoding: .utf8) }
+                i += len
+            } else {
+                return result
+            }
+        }
+        return result
+    }
+
+    static func summary(_ msg: [String: Any]) -> JSObject {
+        let status = msg["status"] as? [String: Any] ?? [:]
+        let vol = status["volume"] as? [String: Any] ?? [:]
+        var o: JSObject = [:]
+        if let l = vol["level"] as? Double { o["level"] = l } else if let l = vol["level"] as? NSNumber { o["level"] = l.doubleValue }
+        if let m = vol["muted"] as? Bool { o["muted"] = m }
+        if let apps = status["applications"] as? [[String: Any]], let a = apps.first {
+            if let n = a["displayName"] as? String { o["app"] = n }
+            if let t = a["statusText"] as? String { o["statusText"] = t }
+        }
+        return o
     }
 }
 

@@ -34,6 +34,63 @@
     <p id="ov-empty" class="empty">Tryck på Skanna för att hitta enheterna i nätverket.</p>
   </section>
 
+  <!-- LJUD -->
+  <section id="view-audio" class="view">
+    <header class="masthead">
+      <h1>Ljud</h1>
+      <p class="sub">Styr Spotify och högtalarna i nätverket.</p>
+    </header>
+
+    <div id="sp-login" class="login" hidden>
+      <p>Logga in med ditt Spotify-konto för att se vad som spelas och välja högtalare.</p>
+      <button id="sp-login-btn" class="btn signal">Logga in med Spotify</button>
+      <p class="note" id="sp-login-note"></p>
+    </div>
+
+    <div id="sp-player" class="player" hidden>
+      <div class="np">
+        <div class="np-art" id="np-art"></div>
+        <div class="np-txt"><b id="np-title">Inget spelas</b><span id="np-artist"></span><span class="np-dev" id="np-dev"></span></div>
+      </div>
+      <div class="np-ctrl">
+        <button id="np-prev" class="round" aria-label="Föregående låt"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
+        <button id="np-play" class="round big" aria-label="Spela"><svg viewBox="0 0 24 24" id="np-play-i"><path d="M7 4v16l13-8z"/></svg></button>
+        <button id="np-next" class="round" aria-label="Nästa låt"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+      </div>
+      <label class="vol"><span>Volym</span><input type="range" id="np-vol" min="0" max="100" step="1"><b id="np-vol-v"></b></label>
+    </div>
+
+    <section class="group" id="sp-dev-wrap" hidden>
+      <h2>Spela på<small id="sp-dev-n"></small></h2>
+      <ul id="sp-devices"></ul>
+      <p class="note">Spotify spelar på en enhet åt gången. Välj en högtalargrupp för att spela i flera samtidigt. Saknas en högtalare? Öppna Spotify och välj den där en gång, så dyker den upp här.</p>
+    </section>
+
+    <section class="group">
+      <h2>Högtalare i nätverket<small id="cast-n"></small></h2>
+      <ul id="cast-list"><li class="dev"><div class="dev-main"><div class="dev-sub">Letar efter högtalare …</div></div></li></ul>
+      <button id="cast-refresh" class="btn ghost" style="margin-top:10px">Sök igen</button>
+      <p class="note">Volym för Google Cast-högtalare och grupper ställs direkt på högtalaren, även när de spelar i grupp.</p>
+    </section>
+
+    <section class="group">
+      <h2>AirPlay</h2>
+      <button id="airplay-btn" class="feature">
+        <span class="feature-ico" data-icon="airplay"></span>
+        <span class="feature-txt"><b>Välj AirPlay-högtalare</b><span>Apple TV och Marshall. Du kan välja flera samtidigt när Spotify spelar på den här iPhonen.</span></span>
+        <span class="chev">›</span>
+      </button>
+    </section>
+
+    <section class="tool">
+      <div class="row"><a class="btn ghost" href="spotify:" style="text-align:center;text-decoration:none">Öppna Spotify</a><button id="sp-logout" class="btn ghost" hidden>Logga ut</button></div>
+      <details class="adv"><summary>Spotify-inställningar</summary>
+        <label class="f">Client ID<input id="sp-client" class="input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Från developer.spotify.com"></label>
+        <p class="note">Omdirigerings-URI att ange hos Spotify: <b>natkoll-spotify://callback</b></p>
+      </details>
+    </section>
+  </section>
+
   <!-- VERKTYG -->
   <section id="view-tools" class="view">
     <header class="masthead">
@@ -84,6 +141,10 @@
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       <span>Översikt</span>
     </button>
+    <button class="tab" data-view="audio">
+      <svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="14.5" r="3.5"/><path d="M12 7h.01"/></svg>
+      <span>Ljud</span>
+    </button>
     <button id="btn-scan" class="scan" aria-label="Skanna nätverket">
       <svg class="scan-ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" id="scan-progress"/></svg>
       <span id="scan-label">Skanna</span>
@@ -98,6 +159,8 @@
   window.addEventListener('error', e => { const el = document.getElementById('ov-sub'); if (el) el.textContent = 'Fel i appen: ' + e.message; });
 </script>
 <script src="capacitor.js"></script>
+<script src="spotify-config.js"></script>
 <script src="app.js"></script>
+<script src="audio.js"></script>
 </body>
 </html>

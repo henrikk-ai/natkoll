@@ -39,7 +39,10 @@ const ICON = {
   thermo: '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
   lock: '<rect x="4.5" y="10" width="15" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   unknown: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.6M12 17h.01"/>',
-  wave: '<path d="M2 12h3l2-6 4 12 3-9 2 3h6"/>'
+  wave: '<path d="M2 12h3l2-6 4 12 3-9 2 3h6"/>',
+  airplay: '<path d="M6 17H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-2"/><path d="M12 14l5 7H7z"/>',
+  volume: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'
 };
 const PICKABLE = ['router', 'mesh', 'phone', 'laptop', 'desktop', 'tv', 'speaker', 'printer', 'camera', 'bulb', 'plug', 'sun', 'battery', 'car', 'game', 'watch', 'house', 'thermo', 'lock', 'unknown'];
 const EMOJI_TO_KEY = { '📡': 'router', '📱': 'phone', '💻': 'laptop', '🖥️': 'desktop', '📺': 'tv', '🔊': 'speaker', '🖨️': 'printer', '📷': 'camera', '💡': 'bulb', '🔌': 'plug', '☀️': 'sun', '🔋': 'battery', '🚗': 'car', '🎮': 'game', '⌚': 'watch', '🏠': 'house', '🌡️': 'thermo', '🔒': 'lock', '❓': 'unknown' };
